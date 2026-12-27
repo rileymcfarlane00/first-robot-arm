@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Stepper control</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#14181d,#f1f3f5);--soft:light-dark(#59626c,#a9b2bb);--line:light-dark(#c9cfd6,#3b424a);--key:light-dark(#edf0f3,#272c32);--blue:#1769c2;--stop:#c92a1e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+header{background:var(--blue);color:#fff;padding:14px max(4vw,16px);display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+h1{font-size:22px;margin:0;font-weight:600}
+#status{flex:1 1 220px;margin:0}
+main{max-width:920px;margin:auto;padding:28px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:32px}
+button,input{font:inherit;color:inherit;border-radius:8px;min-height:48px}
+button{border:1px solid var(--line);background:var(--key);padding:8px 14px;cursor:pointer;font-weight:600}
+button:hover:enabled{border-color:var(--blue)}
+button:active:enabled{transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #4c9bed;outline-offset:2px}
+header button{background:#fff;color:#0d4688;border-color:#fff}
+header button:focus-visible{outline-color:#fff}
+svg{display:block;width:100%;max-width:360px;margin:auto}
+#angle{font-size:44px;font-weight:600;text-align:center;margin:8px 0 0;line-height:1.1;font-variant-numeric:tabular-nums}
+#turns{text-align:center;color:var(--soft);margin:4px 0 0}
+.turns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.turns h2{font-size:17px;margin:0}
+#stop{width:100%;min-height:72px;margin:18px 0;background:var(--stop);border-color:var(--stop);color:#fff;font-size:22px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:18px}
+.row>*{flex:1 1 110px}
+label{display:block}
+input[type=number]{width:100%;border:1px solid var(--line);background:var(--bg);padding:8px 12px}
+input[type=range]{width:100%;min-height:32px;accent-color:var(--blue)}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}
+.check input{width:20px;height:20px;min-height:0;accent-color:var(--blue)}
+details{grid-column:1/-1;border-top:1px solid var(--line);padding-top:16px}
+summary{font-weight:600;cursor:pointer;min-height:32px}
+pre{overflow:auto;max-height:300px;background:var(--key);padding:14px;border-radius:8px;font:13px/1.45 Consolas,monospace}
+li{margin-bottom:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Stepper control</h1>
+  <p id="status" role="status">Not connected</p>
+  <button id="connect">Connect</button>
+</header>
+<main>
+  <section>
+    <svg viewBox="-20 0 340 300" role="img" aria-label="Motor position dial">
+      <g id="ticks" stroke="var(--soft)"></g>
+      <g fill="var(--soft)" font-size="13" text-anchor="middle">
+        <text x="150" y="13">0°</text><text x="300" y="155">90°</text><text x="150" y="297">180°</text><text x="0" y="155">270°</text>
+      </g>
+      <circle cx="150" cy="150" r="98" fill="#8d969f"/><circle cx="150" cy="148" r="95" fill="#c4cad0"/>
+      <circle cx="150" cy="150" r="74" fill="none" stroke="#a5adb5" stroke-width="2"/>
+      <g id="needle"><path d="M142 150 L146 62 L150 54 L154 62 L158 150Z" fill="#1769c2"/><circle cx="150" cy="150" r="22" fill="#b98a2d"/><circle cx="150" cy="149" r="19" fill="#e2b650"/><path d="M137 143h26M137 155h26" stroke="#9a7020" stroke-width="2"/></g>
+    </svg>
+    <p id="angle">0.0°</p>
+    <p id="turns">Zero is wherever the motor was when you connected</p>
+  </section>
+  <section>
+    <fieldset id="controls" disabled style="border:0;padding:0;margin:0">
+      <div class="turns" id="pads"><h2>Turn left</h2><h2>Turn right</h2></div>
+      <button id="stop">Stop (Esc)</button>
+      <form class="row" id="custom">
+        <label>Degrees<input id="degrees" type="number" min="1" max="3600" step="any" value="30" required></label>
+        <button type="button" id="customLeft">Left</button><button type="submit">Right</button>
+      </form>
+      <div class="row"><button id="home">Go back to zero</button><button id="zero">Set zero here</button></div>
+      <label>Speed: <output id="speedText">10</output> rpm<input id="speed" type="range" min="1" max="15" value="10"></label>
+    </fieldset>
+    <label class="check"><input id="swap" type="checkbox">Swap left and right</label>
+  </section>
+  <details id="setup" open>
+    <summary>First time: put this code on the Uno</summary>
+    <ol>
+      <li>Click Copy code, paste it over everything in a new Arduino IDE sketch, then upload it.</li>
+      <li>Close the Serial Monitor in the Arduino IDE.</li>
+      <li>Click Connect at the top of this page and pick the Arduino Uno.</li>
+    </ol>
+    <p>To upload new code later, click Disconnect here first. Only one program can use the USB port at a time.</p>
+    <button id="copy">Copy code</button>
+    <pre id="code">// Stepper control: turns a 28BYJ-48 from the "Stepper control" window.
+// Wiring: IN1 to 8, IN2 to 9, IN3 to 10, IN4 to 11, + to 5V, - to GND.
+//
+// The window sends one short line of text per button press:
+//   90 or -90   turn that many degrees
+//   S           stop now
+//   H           go back to zero
+//   Z           call this position zero
+//   V10         set the speed to 10 turns per minute (1 to 15)
+//   ?           are you there? (the Uno answers READY)
+
+#include &lt;Stepper.h&gt;
+
+const int STEPS_PER_TURN = 2048;
+Stepper motor(STEPS_PER_TURN, 8, 10, 9, 11);
+
+long position = 0;       // where the motor is, in steps
+long target = 0;         // where it should be, in steps
+float targetDegrees = 0; // the same target in degrees
+
+char line[16];
+byte lineLength = 0;
+
+bool moving = false;
+unsigned long lastReport = 0;
+
+void setup() {
+  Serial.begin(9600);
+  motor.setSpeed(10);
+  Serial.println("READY");
+}
+
+void loop() {
+  readCommands();
+
+  if (position != target) {
+    // One step at a time, so a Stop is noticed straight away.
+    int direction = target &gt; position ? 1 : -1;
+    motor.step(direction);
+    position += direction;
+    moving = true;
+    if (millis() - lastReport &gt;= 100) report();
+  } else if (moving) {
+    moving = false;
+    coilsOff();
+    report();
+  }
+}
+
+void readCommands() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      line[lineLength] = '\0';
+      if (lineLength &gt; 0) runCommand();
+      lineLength = 0;
+    } else if (lineLength &lt; sizeof(line) - 1) {
+      line[lineLength++] = c;
+    }
+  }
+}
+
+void runCommand() {
+  switch (line[0]) {
+    case '?':
+      Serial.println("READY");
+      report();
+      break;
+    case 'S':
+      target = position;
+      targetDegrees = toDegrees(position);
+      break;
+    case 'H':
+      setTarget(0);
+      break;
+    case 'Z':
+      position = 0;
+      setTarget(0);
+      report();
+      break;
+    case 'V':
+      motor.setSpeed(constrain(atoi(line + 1), 1, 15));
+      break;
+    default:
+      setTarget(targetDegrees + atof(line));
+  }
+}
+
+void setTarget(float degrees) {
+  targetDegrees = degrees;
+  target = lround(degrees * STEPS_PER_TURN / 360.0);
+}
+
+float toDegrees(long steps) {
+  return steps * 360.0 / STEPS_PER_TURN;
+}
+
+// Tells the window the current angle, for example "P90.0".
+void report() {
+  lastReport = millis();
+  Serial.print('P');
+  Serial.println(toDegrees(position), 1);
+}
+
+// Switches the coils off when idle so the motor stays cool.
+void coilsOff() {
+  for (int pin = 8; pin &lt;= 11; pin++) digitalWrite(pin, LOW);
+}
+</pre>
+  </details>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const remember = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+const recall = key => { try { return localStorage.getItem(key); } catch { return null; } };
+
+let port = null, reader = null, writer = null, ready = false, leaving = false;
+let degrees = 0; // the angle the Uno last reported
+
+const flip = () => $('swap').checked ? -1 : 1;
+const say = text => { $('status').textContent = text; };
+
+function send(text) {
+  if (!writer) return;
+  writer.write(new TextEncoder().encode(text + '\n')).catch(() => {}); // the read loop reports a lost cable
+}
+const turn = amount => send(String(+(amount * flip()).toFixed(2)));
+
+function draw() {
+  const shown = degrees * flip();
+  $('needle').setAttribute('transform', `rotate(${shown} 150 150)`);
+  $('angle').textContent = (Math.abs(shown) < 0.05 ? 0 : shown).toFixed(1) + '°';
+}
+
+function receive(line) {
+  if (line === 'READY') {
+    ready = true;
+    $('controls').disabled = false;
+    $('setup').open = false;
+    say('Connected');
+    send('V' + $('speed').value);
+  } else if (/^P-?[\d.]+$/.test(line)) {
+    degrees = Number(line.slice(1));
+    draw();
+  }
+}
+
+async function connect() {
+  let chosen;
+  try { chosen = await navigator.serial.requestPort(); }
+  catch { say('No port chosen. Plug in the Uno and click Connect again.'); return; }
+  $('connect').disabled = true;
+  say('Connecting…');
+  try { await chosen.open({ baudRate: 9600 }); }
+  catch {
+    $('connect').disabled = false;
+    say('The port is busy. Close the Serial Monitor or any other window using the Uno, then try again.');
+    return;
+  }
+  port = chosen; ready = false; leaving = false; degrees = 0; draw();
+  $('turns').textContent = 'Zero is wherever the motor was when you connected';
+  writer = port.writable.getWriter();
+  reader = port.readable.getReader();
+  $('connect').textContent = 'Disconnect';
+  $('connect').disabled = false;
+  greet(port);
+  await listen();
+  await cleanUp();
+}
+
+// Opening the port restarts the Uno, so keep asking until it answers.
+async function greet(current) {
+  for (let i = 0; i < 6; i++) {
+    await wait(1000);
+    if (ready || port !== current) return;
+    send('?');
+  }
+  await wait(500);
+  if (!ready && port === current) {
+    say('The Uno is not answering. Click Disconnect, upload the code below, then connect again.');
+    $('setup').open = true;
+  }
+}
+
+async function listen() {
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      text += decoder.decode(value, { stream: true });
+      const lines = text.split('\n');
+      text = lines.pop().slice(-100);
+      lines.forEach(line => receive(line.trim()));
+    }
+  } catch {} // the cable was pulled out
+}
+
+async function cleanUp() {
+  const old = port;
+  $('controls').disabled = true;
+  try { reader.releaseLock(); } catch {}
+  try { writer.releaseLock(); } catch {}
+  port = reader = writer = null; ready = false;
+  try { await old.close(); } catch {}
+  $('connect').textContent = 'Connect';
+  $('connect').disabled = false;
+  say(leaving ? 'Not connected' : 'Lost the Uno. Check the USB cable, then click Connect.');
+}
+
+async function disconnect() {
+  leaving = true;
+  $('connect').disabled = true;
+  if (ready) { try { await writer.write(new TextEncoder().encode('S\n')); } catch {} }
+  try { await reader.cancel(); } catch {}
+}
+
+$('ticks').innerHTML = Array.from({ length: 36 }, (_, i) =>
+  `<path d="M150 ${i % 9 ? 27 : 20}V36" stroke-width="${i % 9 ? 1.5 : 3}" transform="rotate(${i * 10} 150 150)"/>`).join('');
+
+for (const amount of [10, 45, 90, 360]) {
+  for (const side of [-1, 1]) {
+    const button = document.createElement('button');
+    button.textContent = amount === 360 ? 'Full turn' : amount + '°';
+    button.setAttribute('aria-label', `${button.textContent} ${side < 0 ? 'left' : 'right'}`);
+    button.onclick = () => turn(side * amount);
+    $('pads').append(button);
+  }
+}
+
+function customTurn(side) {
+  if ($('degrees').reportValidity()) turn(side * Number($('degrees').value));
+}
+$('custom').onsubmit = event => { event.preventDefault(); customTurn(1); };
+$('customLeft').onclick = () => customTurn(-1);
+$('stop').onclick = () => send('S');
+$('home').onclick = () => send('H');
+$('zero').onclick = () => { send('Z'); $('turns').textContent = 'Measured from the zero you set'; };
+$('speed').oninput = () => { $('speedText').value = $('speed').value; };
+$('speed').onchange = () => { send('V' + $('speed').value); remember('stepperSpeed', $('speed').value); };
+$('swap').onchange = () => { remember('stepperSwap', $('swap').checked ? '1' : ''); draw(); };
+$('connect').onclick = () => port ? disconnect() : connect();
+addEventListener('keydown', event => { if (event.key === 'Escape') send('S'); });
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('code').textContent); $('copy').textContent = 'Copied'; }
+  catch { getSelection().selectAllChildren($('code')); $('copy').textContent = 'Selected, now press Ctrl+C'; }
+  setTimeout(() => { $('copy').textContent = 'Copy code'; }, 2500);
+};
+
+$('speed').value = recall('stepperSpeed') || 10;
+$('speedText').value = $('speed').value;
+$('swap').checked = recall('stepperSwap') === '1';
+draw();
+if (!('serial' in navigator)) {
+  $('connect').disabled = true;
+  say('This browser cannot talk to the Uno. Open this page in Chrome or Edge on your computer.');
+}
+}
+</script>
+</body>
+</html>
